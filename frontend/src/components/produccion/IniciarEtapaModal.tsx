@@ -163,19 +163,14 @@ export function IniciarEtapaModal({
     enabled: open && muestraCanastos && !!loteId && !esEtapaRecepcion,
   });
 
-  // Trae máquinas del tipo solicitado. Si vuelve vacío y el tipo NO
-  // es 'lavadora' (porque LAV ya tiene UI especial), reintenta sin tipo
-  // para que el operario igual pueda elegir manualmente. Defensive: si
-  // el tipo en BD no coincide exacto (Secadora vs secadora, etc.) no se
-  // bloquea el flujo.
+  // Trae máquinas del tipo solicitado. NO hacemos fallback a "sin tipo"
+  // porque si no hay secadoras/planchadoras libres, traer todas termina
+  // ofreciendo lavadoras en la etapa de Planchado/Secado — bug confuso
+  // para el operario. Si vuelve vacío, mostramos el mensaje de ayuda que
+  // está más abajo en el JSX.
   const { data: maquinasDisponibles = [], isLoading: loadingMaquinas } = useQuery<MaquinaDisponible[]>({
     queryKey: ['maquinas-disponibles', tipoMaquinaQuery || 'all'],
-    queryFn: async () => {
-      const conTipo = await produccionService.getMaquinasDisponibles(tipoMaquinaQuery);
-      if (conTipo.length > 0 || !tipoMaquinaQuery) return conTipo;
-      // Fallback: traer todas sin filtro de tipo
-      return produccionService.getMaquinasDisponibles(undefined);
-    },
+    queryFn: () => produccionService.getMaquinasDisponibles(tipoMaquinaQuery),
     enabled: open && requiereMaquinaIniciar,
   });
   const lavadoras = maquinasDisponibles;
