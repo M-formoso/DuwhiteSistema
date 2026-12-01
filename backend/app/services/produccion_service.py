@@ -884,6 +884,49 @@ class ProduccionService:
 
         return lote
 
+    def _liberar_maquinas_lote(self, lote_id: UUID) -> int:
+        """Libera todas las máquinas asignadas al lote (sin tocar estado etapa).
+
+        Usado cuando un lote se archiva o se termina abruptamente: cerramos
+        las asignaciones vigentes en ``lotes_etapas_maquinas`` y limpiamos
+        ``LoteEtapa.maquina_id`` de las etapas en_proceso para que esas
+        máquinas vuelvan al pool de disponibles. Si no se hace, quedan
+        "fantasma" y el dropdown de "Iniciar etapa" las esconde.
+        """
+        now = datetime.utcnow()
+        liberadas = 0
+
+        # Intermedia (nueva): fecha_liberacion = now
+        intermedias = (
+            self.db.query(LoteEtapaMaquina)
+            .join(LoteEtapa, LoteEtapa.id == LoteEtapaMaquina.lote_etapa_id)
+            .filter(
+                LoteEtapa.lote_id == lote_id,
+                LoteEtapaMaquina.fecha_liberacion.is_(None),
+            )
+            .all()
+        )
+        for lem in intermedias:
+            lem.fecha_liberacion = now
+            liberadas += 1
+
+        # Legacy (LoteEtapa.maquina_id): solo etapas en_proceso.
+        # Las etapas completadas conservan su maquina_id como histórico.
+        legacy_en_proceso = (
+            self.db.query(LoteEtapa)
+            .filter(
+                LoteEtapa.lote_id == lote_id,
+                LoteEtapa.maquina_id.isnot(None),
+                LoteEtapa.estado == "en_proceso",
+            )
+            .all()
+        )
+        for le in legacy_en_proceso:
+            le.maquina_id = None
+            liberadas += 1
+
+        return liberadas
+
     def delete_lote(self, lote_id: UUID, usuario_id: UUID) -> bool:
         """Archiva un lote (oculto del Kanban pero sigue contando en stats).
 
@@ -891,6 +934,11 @@ class ProduccionService:
         las queries de kg lavados / reportes. Ahora archiva igual que
         ``archivar_lote``: lo oculta del Kanban pero el lote sigue siendo
         ``activo=True`` y por lo tanto suma en los totales operativos.
+
+        Además libera todas las máquinas que el lote tuviera asignadas.
+        Sin esto, archivar un lote en medio de una etapa deja a la máquina
+        "pegada" y no aparece en el dropdown de iniciar etapa (bug reportado
+        en producción 2026-12-01).
 
         Si alguien quiere borrar FÍSICAMENTE un lote archivado puede usar
         ``purgar_lotes_archivados`` desde Producción → Archivados.
@@ -900,8 +948,10 @@ class ProduccionService:
             return False
 
         ya_archivado = lote.archivado_at is not None
+        maquinas_liberadas = 0
         if not ya_archivado:
             lote.archivado_at = datetime.utcnow()
+            maquinas_liberadas = self._liberar_maquinas_lote(lote_id)
             self.db.commit()
 
         self.log_service.registrar(
@@ -912,7 +962,10 @@ class ProduccionService:
             entidad_tipo="LoteProduccion",
             entidad_id=lote.id,
             datos_anteriores={"numero": lote.numero, "archivado_at": None},
-            datos_nuevos={"archivado_at": lote.archivado_at.isoformat() if lote.archivado_at else None},
+            datos_nuevos={
+                "archivado_at": lote.archivado_at.isoformat() if lote.archivado_at else None,
+                "maquinas_liberadas": maquinas_liberadas,
+            },
         )
 
         return True
