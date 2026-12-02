@@ -579,6 +579,18 @@ export default function TesoreriaPage() {
     onError: (err) => toastApiError(toast, err, 'No se pudo crear la cuenta bancaria'),
   });
 
+  const eliminarCuentaBancariaMutation = useMutation({
+    mutationFn: (cuentaId: string) => finanzasService.deleteCuentaBancaria(cuentaId),
+    onSuccess: () => {
+      invalidarTesoreria();
+      toast({
+        title: 'Cuenta eliminada',
+        description: 'Los movimientos históricos se conservan.',
+      });
+    },
+    onError: (err) => toastApiError(toast, err, 'No se pudo eliminar la cuenta'),
+  });
+
   const reiniciarTotalesMutation = useMutation({
     mutationFn: () => tesoreriaService.movimientos.reiniciarTotales(),
     onSuccess: (res) => {
@@ -1318,6 +1330,30 @@ export default function TesoreriaPage() {
                                 }}
                               >
                                 {historialOpen ? 'Ocultar historial' : 'Ver historial de ajustes'}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
+                                title="Eliminar cuenta (los movimientos se conservan)"
+                                disabled={eliminarCuentaBancariaMutation.isPending}
+                                onClick={() => {
+                                  const saldo = Number(cuenta.saldo_actual || 0);
+                                  const avisoSaldo =
+                                    saldo !== 0
+                                      ? `\n\nATENCIÓN: la cuenta tiene saldo ${cuenta.moneda === 'USD' ? 'US$' : '$'}${formatNumber(saldo, 2)}. Igual podés eliminarla, pero ese saldo deja de verse en los totales.`
+                                      : '';
+                                  if (
+                                    confirm(
+                                      `¿Eliminar la cuenta "${cuenta.nombre || cuenta.banco}"?\n\nSe oculta de los selectores y de las listas. Los movimientos históricos NO se borran.${avisoSaldo}`,
+                                    )
+                                  ) {
+                                    eliminarCuentaBancariaMutation.mutate(cuenta.id);
+                                  }
+                                }}
+                              >
+                                <Trash2 className="h-3.5 w-3.5 mr-1" />
+                                Eliminar
                               </Button>
                             </div>
                           </div>

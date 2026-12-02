@@ -8,7 +8,7 @@ from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_db, get_current_user
+from app.core.deps import get_db, get_current_user, require_permission
 from app.models.usuario import Usuario
 from app.services.finanzas_service import FinanzasService
 from app.schemas.finanzas import (
@@ -469,6 +469,29 @@ def actualizar_cuenta_bancaria(
         created_at=cuenta.created_at,
         updated_at=cuenta.updated_at,
     )
+
+
+@router.delete("/bancos/cuentas/{cuenta_id}")
+def eliminar_cuenta_bancaria(
+    cuenta_id: str,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(
+        require_permission("superadmin", "administrador", "contador")
+    ),
+):
+    """Elimina (soft) una cuenta bancaria.
+
+    La cuenta queda ``activa=False`` y deja de aparecer en los selectores
+    de cobranza/pago, pero sus movimientos históricos se conservan intactos.
+    """
+    service = FinanzasService(db)
+    ok = service.delete_cuenta_bancaria(cuenta_id)
+    if not ok:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Cuenta no encontrada",
+        )
+    return {"mensaje": "Cuenta eliminada correctamente"}
 
 
 @router.get("/bancos/cuentas/{cuenta_id}/ajustes-manuales")

@@ -345,6 +345,26 @@ class FinanzasService:
 
         return cuenta
 
+    def delete_cuenta_bancaria(self, cuenta_id: str) -> bool:
+        """Soft-delete de una cuenta bancaria: la marca como inactiva.
+
+        No borra los movimientos históricos ni toca saldos — simplemente la
+        oculta de los listados (que ya filtran por ``activa=True`` por
+        default) y evita que se la elija en nuevos pagos/cobranzas.
+
+        Si querés reactivarla, hay que ponerla en True desde la DB o por
+        un endpoint futuro — por ahora la opción de eliminar es reversible
+        solo técnicamente.
+        """
+        cuenta = self.get_cuenta_bancaria(cuenta_id)
+        if not cuenta:
+            return False
+
+        cuenta.activa = False
+        cuenta.es_principal = False  # No puede ser principal si está inactiva
+        self.db.commit()
+        return True
+
     # ==================== MOVIMIENTOS BANCARIOS ====================
 
     def get_movimientos_bancarios(

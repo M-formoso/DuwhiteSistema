@@ -103,6 +103,11 @@ export async function updateCuentaBancaria(
   return response.data;
 }
 
+export async function deleteCuentaBancaria(cuentaId: string): Promise<{ mensaje: string }> {
+  const response = await api.delete(`/finanzas/bancos/cuentas/${cuentaId}`);
+  return response.data;
+}
+
 export interface AjusteManualCuenta {
   id: string;
   saldo_anterior: number;
@@ -178,6 +183,7 @@ export const finanzasService = {
   getCuentasBancarias,
   createCuentaBancaria,
   updateCuentaBancaria,
+  deleteCuentaBancaria,
   getAjustesManualesCuenta,
   getMovimientosBancarios,
   createMovimientoBancario,

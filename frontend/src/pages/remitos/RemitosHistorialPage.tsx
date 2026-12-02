@@ -80,6 +80,7 @@ function estadoBadge(estado: string) {
 // Fila expandible: al tocar, hace fetch del remito completo y despliega items.
 function RemitoRow({ remito }: { remito: RemitoListItem }) {
   const [expandido, setExpandido] = useState(false);
+  const [descargandoPdf, setDescargandoPdf] = useState(false);
 
   const { data: detalle, isLoading } = useQuery({
     queryKey: ['remito-detalle-historial', remito.id],
@@ -89,6 +90,35 @@ function RemitoRow({ remito }: { remito: RemitoListItem }) {
   });
 
   const items = (detalle as any)?.detalles || [];
+
+  // El PDF requiere JWT en el header Authorization; abrir con <a target="_blank">
+  // fallaba con 401 porque el browser no manda el header en una navegación
+  // externa. Lo traemos como blob y abrimos con URL.createObjectURL.
+  const abrirPdf = async () => {
+    if (descargandoPdf) return;
+    setDescargandoPdf(true);
+    try {
+      const blob = await remitoService.getPdfBlob(remito.id);
+      const url = URL.createObjectURL(blob);
+      const ventana = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!ventana) {
+        // El popup fue bloqueado — caemos a descarga directa.
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `remito-${remito.numero}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+      // Liberar el blob después de un rato (el PDF ya se cargó en la pestaña).
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      console.error('Error al descargar PDF del remito', err);
+      alert('No se pudo descargar el PDF. Volvé a intentar.');
+    } finally {
+      setDescargandoPdf(false);
+    }
+  };
 
   return (
     <Fragment>
@@ -126,15 +156,20 @@ function RemitoRow({ remito }: { remito: RemitoListItem }) {
           )}
         </TableCell>
         <TableCell onClick={(e) => e.stopPropagation()} className="text-right">
-          <a
-            href={remitoService.getPdfUrl(remito.id)}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+          <button
+            type="button"
+            disabled={descargandoPdf}
+            onClick={abrirPdf}
+            className="inline-flex items-center gap-1 text-xs text-primary hover:underline disabled:opacity-50"
+            title="Abrir PDF en nueva pestaña"
           >
-            <Download className="h-3.5 w-3.5" />
+            {descargandoPdf ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
             PDF
-          </a>
+          </button>
         </TableCell>
       </TableRow>
       {expandido && (
