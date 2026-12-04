@@ -7,6 +7,7 @@ from typing import Dict, Any, List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_db, get_current_user, require_permission
@@ -2161,6 +2162,12 @@ def dividir_lote_en_etapa(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
+        )
+    except IntegrityError as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"No se pudo dividir el lote por un conflicto de datos: {getattr(e.orig, 'args', [str(e)])[0]}",
         )
 
     return result

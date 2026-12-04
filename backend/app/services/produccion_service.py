@@ -2877,6 +2877,31 @@ class ProduccionService:
             import logging
             logging.getLogger(__name__).exception("No se pudo registrar log de reunificación")
 
+    def _generar_numero_sublote(self, numero_padre: str) -> str:
+        """
+        Devuelve un número libre para un sub-lote de división.
+        Prueba `-B`, `-C`, ..., `-Z` y, si todos están tomados (activos o
+        archivados), cae en `-B1`, `-B2`, etc. La UNIQUE constraint de
+        `numero` no filtra por archivado, así que tenemos que mirar TODOS
+        los lotes existentes con ese prefijo.
+        """
+        prefijo = f"{numero_padre}-"
+        tomados = {
+            n for (n,) in self.db.query(LoteProduccion.numero)
+            .filter(LoteProduccion.numero.like(f"{prefijo}%"))
+            .all()
+        }
+        for letra in "BCDEFGHIJKLMNOPQRSTUVWXYZ":
+            candidato = f"{prefijo}{letra}"
+            if candidato not in tomados:
+                return candidato
+        i = 1
+        while True:
+            candidato = f"{prefijo}B{i}"
+            if candidato not in tomados:
+                return candidato
+            i += 1
+
     def dividir_lote(
         self,
         lote_id: UUID,
@@ -2994,8 +3019,12 @@ class ProduccionService:
 
         # Si hay peso para destino alternativo, crear sub-lote
         if data.peso_destino_alternativo_kg > 0 and etapa_alternativa:
-            # Generar número de sub-lote
-            numero_sublote = f"{lote.numero}-B"
+            # Generar número de sub-lote único. El parent puede haber sido
+            # dividido antes y el `-B` previo seguir existiendo (activo o
+            # archivado por reunificación en FIN) — el UNIQUE sobre `numero`
+            # es a nivel DB y no filtra por archivado. Probamos -B, -C, ...
+            # y, si se agotan las letras, caemos a -B1, -B2, ...
+            numero_sublote = self._generar_numero_sublote(lote.numero)
 
             lote_secundario = LoteProduccion(
                 numero=numero_sublote,
