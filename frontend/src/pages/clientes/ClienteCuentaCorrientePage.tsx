@@ -2429,11 +2429,25 @@ export default function ClienteCuentaCorrientePage() {
                                 No hay cuentas compatibles con este medio de pago.
                               </div>
                             ) : (
-                              cuentasFiltradas.map((c) => (
-                                <SelectItem key={c.id} value={c.id}>
-                                  {c.nombre || c.banco} — {formatNumber(c.saldo_actual || 0, 'currency')}
-                                </SelectItem>
-                              ))
+                              cuentasFiltradas.map((c) => {
+                                // Mostramos el tipo entre parentesis porque
+                                // las cuentas suelen tener nombres parecidos
+                                // (ej: "DUWHITE" efectivo vs "DUWHITE SRL"
+                                // cuenta corriente) y el operador no sabe cual
+                                // esta eligiendo si solo ve el nombre.
+                                const tipoLabel: Record<string, string> = {
+                                  efectivo: 'Efectivo',
+                                  caja_ahorro: 'Caja de Ahorro',
+                                  cuenta_corriente: 'Cuenta Corriente',
+                                  billetera_virtual: 'Billetera Virtual',
+                                };
+                                const tipo = tipoLabel[String(c.tipo_cuenta)] || String(c.tipo_cuenta);
+                                return (
+                                  <SelectItem key={c.id} value={c.id}>
+                                    {c.nombre || c.banco} ({tipo}) — {formatNumber(c.saldo_actual || 0, 'currency')}
+                                  </SelectItem>
+                                );
+                              })
                             )}
                           </SelectContent>
                         </Select>
