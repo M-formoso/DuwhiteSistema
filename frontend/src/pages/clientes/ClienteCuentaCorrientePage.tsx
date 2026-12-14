@@ -305,24 +305,20 @@ export default function ClienteCuentaCorrientePage() {
 
   // Tipos de cuenta válidos según el medio de pago. null => no requiere cuenta
   // (p.ej. cheque, que entra a cartera de cheques, no a una cuenta).
+  // Para los medios que SI requieren cuenta destino, dejamos elegir cualquier
+  // tipo: el operador suele saber donde "aterriza" la plata real (ej. cliente
+  // paga en efectivo pero se deposita en el banco, o paga por transferencia a
+  // la cuenta de MP). Forzar un tipo unico fuerza al operador a hacer
+  // transferencias internas despues, que es menos practico.
+  const TODOS_TIPOS_CUENTA = ['caja_ahorro', 'cuenta_corriente', 'efectivo', 'billetera_virtual'];
   const tiposPermitidosPorMedio = (medio: MedioPago): string[] | null => {
     switch (medio) {
-      case 'efectivo':
-        return ['efectivo'];
-      case 'transferencia':
-        return ['caja_ahorro', 'cuenta_corriente'];
-      case 'mercado_pago':
-        return ['billetera_virtual'];
-      case 'tarjeta_debito':
-      case 'tarjeta_credito':
-        return ['caja_ahorro', 'cuenta_corriente', 'billetera_virtual'];
       case 'cheque':
       case 'echeq':
       case 'cuenta_corriente':
         return null;
-      case 'otro':
       default:
-        return ['caja_ahorro', 'cuenta_corriente', 'efectivo', 'billetera_virtual'];
+        return TODOS_TIPOS_CUENTA;
     }
   };
 
