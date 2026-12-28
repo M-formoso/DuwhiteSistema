@@ -59,6 +59,8 @@ import { remitoService } from '@/services/remitoService';
 import { formatCurrency } from '@/utils/formatters';
 import { ProductoConPrecio } from '@/types/produccion-v2';
 import ProductoLookupModal from '@/components/produccion/ProductoLookupModal';
+import { OverrideSinSaldoModal } from '@/components/remitos/OverrideSinSaldoModal';
+import { formatNumber } from '@/utils/formatters';
 import { useAuthStore } from '@/stores/authStore';
 
 const normalizarCodigo = (codigo: string) => {
@@ -91,6 +93,10 @@ export default function RemitoManualPage() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [imprimirConPrecios, setImprimirConPrecios] = useState(true);
   const [showLookup, setShowLookup] = useState(false);
+  const [overrideState, setOverrideState] = useState<{ open: boolean; mensaje: string }>({
+    open: false,
+    mensaje: '',
+  });
 
   const cantidadRef = useRef<HTMLInputElement>(null);
   const codigoRef = useRef<HTMLInputElement>(null);
@@ -262,7 +268,7 @@ export default function RemitoManualPage() {
   };
 
   const generarMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (opts: { override?: boolean; motivo?: string } = {}) => {
       if (!clienteId) throw new Error('Falta cliente');
       return remitoService.generarManual({
         cliente_id: clienteId,
@@ -272,17 +278,33 @@ export default function RemitoManualPage() {
           precio_unitario: i.precio_unitario,
         })),
         notas: observaciones || undefined,
+        override_sin_saldo: opts.override || undefined,
+        motivo_override: opts.motivo || undefined,
       });
     },
     onSuccess: (response) => {
-      toast.success('Remito generado · imprimiendo...');
+      setOverrideState({ open: false, mensaje: '' });
+      if (response.monto_consumido_adelanto && response.monto_consumido_adelanto > 0) {
+        toast.success(
+          `Remito generado · descontado $${formatNumber(response.monto_consumido_adelanto, 2)} del adelanto`,
+        );
+      } else {
+        toast.success('Remito generado · imprimiendo...');
+      }
       queryClient.invalidateQueries({ queryKey: ['remitos'] });
+      queryClient.invalidateQueries({ queryKey: ['adelantos-cliente'] });
+      queryClient.invalidateQueries({ queryKey: ['adelantos-resumen'] });
       imprimirRemitoAuto(response.remito_id, imprimirConPrecios);
       setTimeout(() => navigate(rutaSalida), 800);
     },
     onError: (err: unknown) => {
       const e = err as { response?: { data?: { detail?: string } } };
-      toast.error(e.response?.data?.detail || 'Error al generar el remito');
+      const detail = e.response?.data?.detail || 'Error al generar el remito';
+      if (/saldo de adelantos/i.test(detail)) {
+        setOverrideState({ open: true, mensaje: detail });
+      } else {
+        toast.error(detail);
+      }
     },
   });
 
@@ -570,7 +592,7 @@ export default function RemitoManualPage() {
             <AlertDialogAction
               onClick={() => {
                 setShowConfirm(false);
-                generarMutation.mutate();
+                generarMutation.mutate({});
               }}
             >
               <CheckCircle className="h-4 w-4 mr-2" />
@@ -586,6 +608,15 @@ export default function RemitoManualPage() {
         onClose={() => setShowLookup(false)}
         productos={productos}
         onSelect={seleccionarDesdeLookup}
+      />
+
+      {/* Override admin cuando el adelanto del cliente no alcanza */}
+      <OverrideSinSaldoModal
+        open={overrideState.open}
+        mensajeError={overrideState.mensaje}
+        onCancel={() => setOverrideState({ open: false, mensaje: '' })}
+        onConfirm={(motivo) => generarMutation.mutate({ override: true, motivo })}
+        loading={generarMutation.isPending}
       />
 
       {/* Empty state */}

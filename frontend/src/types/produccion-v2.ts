@@ -220,6 +220,9 @@ export interface GenerarRemitoRequest {
   items_relevado?: { producto_id: string; cantidad: number }[];
   /** uuid local del vehículo asignado para la entrega (opcional). */
   vehiculo_id?: string;
+  /** Override admin: emitir aunque los adelantos del cliente no cubran el total. */
+  override_sin_saldo?: boolean;
+  motivo_override?: string;
 }
 
 export interface GenerarRemitoResponse {
@@ -232,6 +235,8 @@ export interface GenerarRemitoResponse {
   lote_relevado_id?: string;
   lote_relevado_numero?: string;
   mensaje: string;
+  monto_consumido_adelanto?: number;
+  saldo_adelantos_restante?: number;
 }
 
 // ==================== CONTEO Y FINALIZACIÓN ====================

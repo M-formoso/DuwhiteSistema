@@ -123,7 +123,8 @@ class RemitoService:
         db: Session,
         lote_id: UUID,
         request: GenerarRemitoRequest,
-        usuario_id: UUID
+        usuario_id: UUID,
+        usuario_rol: Optional[str] = None,
     ) -> GenerarRemitoResponse:
         """
         Genera un remito desde la etapa de conteo y finalización.
@@ -217,10 +218,18 @@ class RemitoService:
             )
             db.add(detalle)
 
-        # Emitir remito (crear cargo en CC)
-        movimiento_cc = RemitoService._crear_cargo_cc(
-            db, remito, cliente, usuario_id
-        )
+        # Emitir remito: cargo en CC + posible consumo de adelantos
+        try:
+            movimiento_cc, consumido_adelanto, saldo_restante_adelantos = (
+                RemitoService._procesar_pago_remito(
+                    db, remito, cliente, usuario_id,
+                    usuario_rol=usuario_rol,
+                    override_sin_saldo=request.override_sin_saldo,
+                    motivo_override=request.motivo_override,
+                )
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
         remito.movimiento_cc_id = movimiento_cc.id
         remito.estado = EstadoRemito.EMITIDO.value
 
@@ -266,7 +275,14 @@ class RemitoService:
             lote_estado=lote.estado,
             lote_relevado_id=lote_relevado_id,
             lote_relevado_numero=lote_relevado_numero,
-            mensaje=f"Remito {numero} generado y cargado a cuenta corriente"
+            mensaje=(
+                f"Remito {numero} generado. Descontado ${consumido_adelanto:,.2f} de adelantos "
+                f"(resta ${saldo_restante_adelantos:,.2f})"
+                if consumido_adelanto > 0
+                else f"Remito {numero} generado y cargado a cuenta corriente"
+            ),
+            monto_consumido_adelanto=consumido_adelanto,
+            saldo_adelantos_restante=saldo_restante_adelantos,
         )
 
     @staticmethod
@@ -274,6 +290,7 @@ class RemitoService:
         db: Session,
         request: GenerarRemitoManualRequest,
         usuario_id: UUID,
+        usuario_rol: Optional[str] = None,
     ) -> GenerarRemitoResponse:
         """Genera un remito sin pasar por el flujo de producción.
 
@@ -376,8 +393,18 @@ class RemitoService:
                 descripcion=detalle_data.descripcion,
             ))
 
-        # Cargo en cuenta corriente
-        movimiento_cc = RemitoService._crear_cargo_cc(db, remito, cliente, usuario_id)
+        # Cargo en cuenta corriente + posible consumo de adelantos
+        try:
+            movimiento_cc, consumido_adelanto, saldo_restante_adelantos = (
+                RemitoService._procesar_pago_remito(
+                    db, remito, cliente, usuario_id,
+                    usuario_rol=usuario_rol,
+                    override_sin_saldo=request.override_sin_saldo,
+                    motivo_override=request.motivo_override,
+                )
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
         remito.movimiento_cc_id = movimiento_cc.id
         remito.estado = EstadoRemito.EMITIDO.value
 
@@ -403,7 +430,15 @@ class RemitoService:
             lote_estado=lote_sombra.estado,
             lote_relevado_id=None,
             lote_relevado_numero=None,
-            mensaje=f"Remito manual {numero_remito} generado y cargado a cuenta corriente",
+            mensaje=(
+                f"Remito manual {numero_remito} generado. Descontado "
+                f"${consumido_adelanto:,.2f} de adelantos "
+                f"(resta ${saldo_restante_adelantos:,.2f})"
+                if consumido_adelanto > 0
+                else f"Remito manual {numero_remito} generado y cargado a cuenta corriente"
+            ),
+            monto_consumido_adelanto=consumido_adelanto,
+            saldo_adelantos_restante=saldo_restante_adelantos,
         )
 
     @staticmethod
@@ -439,6 +474,102 @@ class RemitoService:
 
         db.flush()
         return movimiento
+
+    @staticmethod
+    def _procesar_pago_remito(
+        db: Session,
+        remito: Remito,
+        cliente: Cliente,
+        usuario_id: UUID,
+        usuario_rol: Optional[str] = None,
+        override_sin_saldo: bool = False,
+        motivo_override: Optional[str] = None,
+    ) -> "tuple[MovimientoCuentaCorriente, Decimal, Decimal]":
+        """
+        Emite el remito contra la cuenta corriente aplicando consumo de
+        adelantos si el cliente tiene saldo.
+
+        Reglas:
+        - Si el cliente tiene adelantos activos → DEBEN cubrir el total del
+          remito. Si no alcanza, se bloquea la emisión con ValueError.
+          Un admin puede pasar `override_sin_saldo=True` con `motivo` para
+          emitir igual (queda como deuda en CC).
+        - Si el cliente NO tiene adelantos → emisión normal como siempre.
+
+        Siempre se crea el cargo CC por el total. Si hubo consumo de
+        adelantos, además se crea un pago CC compensatorio y los registros
+        de ConsumoAdelanto. El estado de cuenta queda:
+          Cargo Remito X (+total)
+          Pago  Consumo adelanto (-consumido)
+          Neto en CC: total - consumido
+
+        Devuelve (cargo_cc, monto_consumido_adelanto, saldo_adelantos_restante).
+        """
+        from app.services.adelanto_cliente_service import AdelantoClienteService
+
+        adelanto_svc = AdelantoClienteService(db)
+        saldo_disponible = adelanto_svc.saldo_disponible(cliente.id)
+        tiene_adelantos = saldo_disponible > 0
+
+        # Validaciones del override
+        if override_sin_saldo:
+            if usuario_rol not in ("superadmin", "administrador"):
+                raise ValueError(
+                    "Solo administrador o superadmin pueden emitir sin saldo de adelanto"
+                )
+            if not motivo_override or len(motivo_override.strip()) < 3:
+                raise ValueError("El override requiere un motivo (mínimo 3 caracteres)")
+
+        # Bloqueo: cliente tiene adelantos pero no alcanzan para el remito
+        if tiene_adelantos and not override_sin_saldo:
+            if saldo_disponible < remito.total:
+                raise ValueError(
+                    f"El saldo de adelantos del cliente "
+                    f"(${saldo_disponible:,.2f}) no alcanza para cubrir el remito "
+                    f"(${remito.total:,.2f}). Cargá un nuevo adelanto o pedile a un "
+                    f"administrador que emita con override."
+                )
+
+        # 1) Cargo CC siempre (trazabilidad limpia del estado de cuenta)
+        cargo = RemitoService._crear_cargo_cc(db, remito, cliente, usuario_id)
+
+        # 2) Consumo del adelanto (solo si hay saldo y no es override)
+        monto_consumido = Decimal("0")
+        if tiene_adelantos and not override_sin_saldo:
+            monto_consumido, _consumos = adelanto_svc.consumir_para_remito(
+                cliente_id=cliente.id,
+                monto_a_consumir=remito.total,
+                remito_id=remito.id,
+                usuario_id=usuario_id,
+            )
+            if monto_consumido > 0:
+                # Pago CC compensatorio
+                saldo_anterior = cliente.saldo_cuenta_corriente or Decimal("0")
+                saldo_posterior = saldo_anterior - monto_consumido
+                db.add(MovimientoCuentaCorriente(
+                    cliente_id=cliente.id,
+                    tipo=TipoMovimientoCC.PAGO.value,
+                    concepto=f"Pago con adelanto — Remito {remito.numero}",
+                    monto=monto_consumido,
+                    saldo_anterior=saldo_anterior,
+                    saldo_posterior=saldo_posterior,
+                    medio_pago="cuenta_corriente",
+                    fecha_movimiento=date.today(),
+                    lote_id=remito.lote_id,
+                    registrado_por_id=usuario_id,
+                    notas=f"Descuento automático de adelanto para remito {remito.numero}",
+                ))
+                cliente.saldo_cuenta_corriente = saldo_posterior
+                db.flush()
+
+        # Dejar constancia del override en el remito
+        if override_sin_saldo and motivo_override:
+            remito.notas = (
+                (remito.notas or "") + f"\n[OVERRIDE SIN SALDO DE ADELANTO] {motivo_override.strip()}"
+            ).strip()
+
+        saldo_restante = adelanto_svc.saldo_disponible(cliente.id)
+        return cargo, monto_consumido, saldo_restante
 
     @staticmethod
     def _crear_lote_relevado(
@@ -510,7 +641,8 @@ class RemitoService:
         db: Session,
         lote_relevado_id: UUID,
         request: GenerarRemitoRequest,
-        usuario_id: UUID
+        usuario_id: UUID,
+        usuario_rol: Optional[str] = None,
     ) -> GenerarRemitoResponse:
         """
         Genera un remito complementario cuando termina un lote de relevado.
@@ -592,8 +724,18 @@ class RemitoService:
             )
             db.add(detalle)
 
-        # Emitir remito
-        movimiento_cc = RemitoService._crear_cargo_cc(db, remito, cliente, usuario_id)
+        # Emitir remito: cargo CC + posible consumo de adelantos
+        try:
+            movimiento_cc, consumido_adelanto, saldo_restante_adelantos = (
+                RemitoService._procesar_pago_remito(
+                    db, remito, cliente, usuario_id,
+                    usuario_rol=usuario_rol,
+                    override_sin_saldo=request.override_sin_saldo,
+                    motivo_override=request.motivo_override,
+                )
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
         remito.movimiento_cc_id = movimiento_cc.id
         remito.estado = EstadoRemito.EMITIDO.value
 
@@ -628,7 +770,15 @@ class RemitoService:
             total=remito.total,
             movimiento_cc_id=movimiento_cc.id,
             lote_estado=lote_relevado.estado,
-            mensaje=f"Remito complementario {numero} generado"
+            mensaje=(
+                f"Remito complementario {numero} generado. Descontado "
+                f"${consumido_adelanto:,.2f} de adelantos "
+                f"(resta ${saldo_restante_adelantos:,.2f})"
+                if consumido_adelanto > 0
+                else f"Remito complementario {numero} generado"
+            ),
+            monto_consumido_adelanto=consumido_adelanto,
+            saldo_adelantos_restante=saldo_restante_adelantos,
         )
 
     @staticmethod

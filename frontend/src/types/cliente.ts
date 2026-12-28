@@ -64,6 +64,9 @@ export interface ClienteList {
   activo: boolean;
   tiene_deuda: boolean;
   lista_precios_id?: string | null;
+  /** Semáforo de adelantos: verde/amarillo/rojo. null si el cliente no tiene adelantos activos. */
+  adelanto_semaforo?: 'verde' | 'amarillo' | 'rojo' | null;
+  adelanto_saldo_restante?: number | null;
 }
 
 export interface ClienteCreate {

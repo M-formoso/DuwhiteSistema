@@ -464,7 +464,7 @@ def generar_remito_desde_lote(
     4. Actualiza el estado del lote
     """
     return RemitoService.generar_remito_desde_lote(
-        db, lote_id, request, current_user.id
+        db, lote_id, request, current_user.id, usuario_rol=current_user.rol,
     )
 
 
@@ -480,7 +480,9 @@ def generar_remito_manual(
     flujo de producción (recepción/lavado/etc). Crea un Lote sombra
     completado y usa el flujo estándar de remito para cargar en CC.
     """
-    return RemitoService.generar_remito_manual(db, request, current_user.id)
+    return RemitoService.generar_remito_manual(
+        db, request, current_user.id, usuario_rol=current_user.rol,
+    )
 
 
 @router.post("/lotes/{lote_id}/generar-complementario", response_model=GenerarRemitoResponse)
@@ -497,7 +499,7 @@ def generar_remito_complementario(
     para generar el remito de las prendas relavadas.
     """
     return RemitoService.generar_remito_complementario(
-        db, lote_id, request, current_user.id
+        db, lote_id, request, current_user.id, usuario_rol=current_user.rol,
     )
 
 

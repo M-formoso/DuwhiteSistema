@@ -23,6 +23,7 @@ import {
   Eye,
   Edit,
   ArrowUpDown,
+  Wallet,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -278,9 +279,30 @@ export default function ClientesListPage() {
                       <TableCell>
                         <div className="flex items-center gap-2">
                           <Icon className="h-4 w-4 text-gray-400" />
-                          <div>
-                            <p className="font-medium">
-                              {cliente.nombre_fantasia || cliente.razon_social}
+                          <div className="min-w-0">
+                            <p className="font-medium flex items-center gap-1.5">
+                              <span>{cliente.nombre_fantasia || cliente.razon_social}</span>
+                              {cliente.adelanto_semaforo && (
+                                <span
+                                  title={
+                                    cliente.adelanto_saldo_restante != null
+                                      ? `Adelanto: $${formatNumber(cliente.adelanto_saldo_restante, 2)} restantes`
+                                      : 'Tiene adelanto activo'
+                                  }
+                                  className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                    cliente.adelanto_semaforo === 'verde'
+                                      ? 'bg-emerald-100 text-emerald-700'
+                                      : cliente.adelanto_semaforo === 'amarillo'
+                                      ? 'bg-amber-100 text-amber-700'
+                                      : 'bg-red-100 text-red-700'
+                                  }`}
+                                >
+                                  <Wallet className="h-2.5 w-2.5" />
+                                  {cliente.adelanto_saldo_restante != null
+                                    ? `$${formatNumber(cliente.adelanto_saldo_restante, 0)}`
+                                    : 'adelanto'}
+                                </span>
+                              )}
                             </p>
                             {cliente.cuit && (
                               <p className="text-xs text-gray-500">CUIT: {cliente.cuit}</p>

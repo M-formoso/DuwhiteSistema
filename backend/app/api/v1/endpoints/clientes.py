@@ -51,6 +51,40 @@ def listar_clientes(
         orden=orden,
     )
 
+    # Semáforo de adelantos: una sola query agregada para TODOS los clientes
+    # del page actual (evita N+1). Solo incluimos clientes con saldo > 0.
+    from app.models.adelanto_cliente import AdelantoCliente, EstadoAdelanto
+    from sqlalchemy import func
+    ids_pagina = [c.id for c in clientes]
+    adelantos_por_cliente: dict = {}
+    if ids_pagina:
+        rows = (
+            db.query(
+                AdelantoCliente.cliente_id,
+                func.sum(AdelantoCliente.saldo_restante).label("saldo_restante"),
+                func.sum(AdelantoCliente.monto_inicial).label("monto_inicial"),
+            )
+            .filter(
+                AdelantoCliente.cliente_id.in_(ids_pagina),
+                AdelantoCliente.estado == EstadoAdelanto.ACTIVO.value,
+                AdelantoCliente.activo == True,
+                AdelantoCliente.saldo_restante > 0,
+            )
+            .group_by(AdelantoCliente.cliente_id)
+            .all()
+        )
+        for row in rows:
+            porc = (
+                float(row.saldo_restante) / float(row.monto_inicial) * 100
+                if row.monto_inicial and float(row.monto_inicial) > 0
+                else 0.0
+            )
+            semaforo = "verde" if porc >= 30 else ("amarillo" if porc >= 10 else "rojo")
+            adelantos_por_cliente[row.cliente_id] = {
+                "semaforo": semaforo,
+                "saldo_restante": row.saldo_restante,
+            }
+
     return {
         "items": [
             ClienteList(
@@ -67,6 +101,8 @@ def listar_clientes(
                 activo=c.activo,
                 tiene_deuda=c.tiene_deuda,
                 titular_fiscal_id=str(c.titular_fiscal_id) if c.titular_fiscal_id else None,
+                adelanto_semaforo=adelantos_por_cliente.get(c.id, {}).get("semaforo"),
+                adelanto_saldo_restante=adelantos_por_cliente.get(c.id, {}).get("saldo_restante"),
             )
             for c in clientes
         ],

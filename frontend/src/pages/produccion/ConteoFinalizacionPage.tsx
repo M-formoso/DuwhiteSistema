@@ -64,6 +64,7 @@ import { formatCurrency, formatNumber } from '@/utils/formatters';
 import { ProductoConPrecio } from '@/types/produccion-v2';
 import ProductoLookupModal from '@/components/produccion/ProductoLookupModal';
 import { SelectorVehiculo } from '@/components/geotrackers/SelectorVehiculo';
+import { OverrideSinSaldoModal } from '@/components/remitos/OverrideSinSaldoModal';
 
 const formatearCodigo = (codigo: string) => {
   const limpio = (codigo || '').trim();
@@ -101,6 +102,11 @@ export default function ConteoFinalizacionPage() {
   // marcar "Imprimir sin precios" → imprimirConPrecios = false.
   const [imprimirConPrecios, setImprimirConPrecios] = useState(true);
   const [showRelevadoInfo, setShowRelevadoInfo] = useState(false);
+  // Override por saldo de adelanto insuficiente (solo admin/superadmin).
+  const [overrideState, setOverrideState] = useState<{ open: boolean; mensaje: string }>({
+    open: false,
+    mensaje: '',
+  });
 
   // Estado del buscador por código
   const [codigoInput, setCodigoInput] = useState('');
@@ -381,7 +387,7 @@ export default function ConteoFinalizacionPage() {
   };
 
   const generarRemitoMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (opts: { override?: boolean; motivo?: string } = {}) => {
       if (!loteId) throw new Error('No hay lote');
       return remitoService.generarDesdeLote(loteId, {
         notas: observaciones || undefined,
@@ -399,12 +405,23 @@ export default function ConteoFinalizacionPage() {
               }))
           : undefined,
         vehiculo_id: vehiculoEntregaId || undefined,
+        override_sin_saldo: opts.override || undefined,
+        motivo_override: opts.motivo || undefined,
       });
     },
     onSuccess: (response) => {
-      toast.success('Remito generado · imprimiendo...');
+      setOverrideState({ open: false, mensaje: '' });
+      if (response.monto_consumido_adelanto && response.monto_consumido_adelanto > 0) {
+        toast.success(
+          `Remito generado · descontado $${formatNumber(response.monto_consumido_adelanto, 2)} del adelanto`,
+        );
+      } else {
+        toast.success('Remito generado · imprimiendo...');
+      }
       queryClient.invalidateQueries({ queryKey: ['lote', loteId] });
       queryClient.invalidateQueries({ queryKey: ['kanban'] });
+      queryClient.invalidateQueries({ queryKey: ['adelantos-cliente'] });
+      queryClient.invalidateQueries({ queryKey: ['adelantos-resumen'] });
       if (response.lote_relevado_id) {
         toast.info(`Se creó lote de relevado: ${response.lote_relevado_numero}`);
       }
@@ -414,7 +431,13 @@ export default function ConteoFinalizacionPage() {
     },
     onError: (error: unknown) => {
       const e = error as { response?: { data?: { detail?: string } } };
-      toast.error(e.response?.data?.detail || 'Error al generar remito');
+      const detail = e.response?.data?.detail || 'Error al generar remito';
+      // Detectar error de saldo insuficiente → abrir modal de override
+      if (/saldo de adelantos/i.test(detail)) {
+        setOverrideState({ open: true, mensaje: detail });
+      } else {
+        toast.error(detail);
+      }
     },
   });
 
@@ -906,7 +929,7 @@ export default function ConteoFinalizacionPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { setShowConfirmDialog(false); generarRemitoMutation.mutate(); }}>
+            <AlertDialogAction onClick={() => { setShowConfirmDialog(false); generarRemitoMutation.mutate({}); }}>
               <CheckCircle className="h-4 w-4 mr-2" />
               Confirmar
             </AlertDialogAction>
@@ -920,6 +943,15 @@ export default function ConteoFinalizacionPage() {
         onClose={() => setShowLookup(false)}
         productos={productosConPrecios}
         onSelect={seleccionarDesdeLookup}
+      />
+
+      {/* Override admin: cliente con adelanto insuficiente */}
+      <OverrideSinSaldoModal
+        open={overrideState.open}
+        mensajeError={overrideState.mensaje}
+        onCancel={() => setOverrideState({ open: false, mensaje: '' })}
+        onConfirm={(motivo) => generarRemitoMutation.mutate({ override: true, motivo })}
+        loading={generarRemitoMutation.isPending}
       />
 
       {/* Info relevado */}

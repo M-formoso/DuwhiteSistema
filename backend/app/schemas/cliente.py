@@ -143,6 +143,11 @@ class ClienteList(BaseModel):
     activo: bool
     tiene_deuda: bool
     titular_fiscal_id: Optional[str] = None
+    # Semáforo de adelantos (precompra) — solo clientes con adelantos activos.
+    # Permite al operario ver desde el listado si un hotel tiene saldo bajo
+    # antes de emitir un remito que después queda bloqueado.
+    adelanto_semaforo: Optional[str] = None  # verde | amarillo | rojo
+    adelanto_saldo_restante: Optional[Decimal] = None
 
     class Config:
         from_attributes = True

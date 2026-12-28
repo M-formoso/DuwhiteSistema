@@ -179,6 +179,8 @@ export const remitoService = {
     }>;
     peso_total_kg?: number;
     notas?: string;
+    override_sin_saldo?: boolean;
+    motivo_override?: string;
   }): Promise<GenerarRemitoResponse> {
     const response = await api.post(`${BASE_URL}/manual`, request);
     return response.data;

@@ -171,6 +171,10 @@ class GenerarRemitoRequest(BaseModel):
     vehiculo_id: Optional[UUID] = Field(
         None, description="UUID local del vehículo asignado a la entrega",
     )
+    # Override admin: emitir aunque el saldo de adelantos del cliente no
+    # alcance. Requiere motivo y rol admin/superadmin.
+    override_sin_saldo: bool = False
+    motivo_override: Optional[str] = None
 
 
 class GenerarRemitoResponse(BaseModel):
@@ -185,6 +189,9 @@ class GenerarRemitoResponse(BaseModel):
     lote_relevado_id: Optional[UUID] = None
     lote_relevado_numero: Optional[str] = None
     mensaje: str
+    # Si se descontó de adelantos (precompra del cliente)
+    monto_consumido_adelanto: Decimal = Decimal("0")
+    saldo_adelantos_restante: Decimal = Decimal("0")
 
 
 # ==================== REMITO MANUAL (sin flujo de producción) ====================
@@ -196,6 +203,8 @@ class GenerarRemitoManualRequest(BaseModel):
     detalles: List[DetalleRemitoCreate] = Field(..., min_length=1)
     peso_total_kg: Optional[Decimal] = Field(None, ge=0)
     notas: Optional[str] = None
+    override_sin_saldo: bool = False
+    motivo_override: Optional[str] = None
 
 
 # ==================== CONSTANTES ====================
