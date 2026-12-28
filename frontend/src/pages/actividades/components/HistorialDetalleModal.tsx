@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
-import { formatDateAR } from '@/lib/utils';
+import { formatDateAR, formatTimeAR } from '@/lib/utils';
 import { formatNumber } from '@/utils/formatters';
 
 import { historialLavadosService } from '@/services/historialLavadosService';
@@ -27,11 +27,7 @@ interface Props {
 
 function formatearFechaHora(iso: string | null): string {
   if (!iso) return '-';
-  const d = new Date(iso);
-  return `${formatDateAR(iso)} ${d.toLocaleTimeString('es-AR', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })}`;
+  return `${formatDateAR(iso)} ${formatTimeAR(iso)}`;
 }
 
 function formatearDuracion(min: number | null | undefined): string {

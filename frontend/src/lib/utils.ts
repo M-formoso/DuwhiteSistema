@@ -64,3 +64,24 @@ export function formatDateTimeAR(dateStr: string | null | undefined): string {
     timeZone: 'America/Argentina/Buenos_Aires',
   });
 }
+
+/**
+ * Formatea sólo la hora a formato HH:mm en zona Argentina.
+ * El backend guarda UTC naive (sin "Z"), así que agregamos "Z" para
+ * garantizar interpretación como UTC, y forzamos el timezone AR para
+ * no depender del sistema del usuario (bug observado: operario con
+ * browser en otra zona veía el remito 2-5h corrido).
+ */
+export function formatTimeAR(dateStr: string | null | undefined): string {
+  if (!dateStr) return '—';
+  const tieneTz = /Z$|[+-]\d{2}:?\d{2}$/.test(dateStr);
+  const iso = tieneTz ? dateStr : dateStr + 'Z';
+  const date = new Date(iso);
+  if (isNaN(date.getTime())) return '—';
+  return date.toLocaleTimeString('es-AR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'America/Argentina/Buenos_Aires',
+  });
+}

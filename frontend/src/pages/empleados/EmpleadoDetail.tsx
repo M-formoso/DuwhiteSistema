@@ -31,6 +31,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { formatDateTimeAR } from '@/lib/utils';
 
 import {
   getEmpleado,
@@ -751,16 +752,7 @@ export default function EmpleadoDetailPage() {
               const movimientosPendientes = movimientosData.items.filter(m => !m.pagado);
               const movimientosPagados = movimientosData.items.filter(m => m.pagado);
 
-              const formatDateTime = (dateStr: string) => {
-                const date = new Date(dateStr);
-                return date.toLocaleString('es-AR', {
-                  day: '2-digit',
-                  month: '2-digit',
-                  year: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                });
-              };
+              const formatDateTime = (dateStr: string) => formatDateTimeAR(dateStr);
 
               return (
                 <div className="space-y-4">

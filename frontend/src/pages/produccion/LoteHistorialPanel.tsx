@@ -9,6 +9,7 @@ import { History, User, Clock, Package, Loader2 } from 'lucide-react';
 import api from '@/services/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { formatDateTimeAR } from '@/lib/utils';
 
 interface HistorialEvento {
   id: string;
@@ -40,15 +41,7 @@ const ACCION_COLOR: Record<string, string> = {
 };
 
 function formatearFecha(iso: string): string {
-  try {
-    const d = new Date(iso);
-    return d.toLocaleString('es-AR', {
-      day: '2-digit', month: '2-digit', year: 'numeric',
-      hour: '2-digit', minute: '2-digit',
-    });
-  } catch {
-    return iso;
-  }
+  return formatDateTimeAR(iso) || iso;
 }
 
 export default function LoteHistorialPanel({ loteId }: Props) {

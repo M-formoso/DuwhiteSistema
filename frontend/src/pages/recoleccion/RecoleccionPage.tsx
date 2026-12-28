@@ -28,6 +28,7 @@ import { clienteService } from '@/services/clienteService';
 import { produccionService } from '@/services/produccionService';
 import { recoleccionService, type RecoleccionItem } from '@/services/recoleccionService';
 import { SelectorVehiculo } from '@/components/geotrackers/SelectorVehiculo';
+import { formatTimeAR } from '@/lib/utils';
 
 type Paso = 'cliente' | 'pin' | 'confirmado';
 
@@ -78,10 +79,7 @@ export default function RecoleccionPage() {
         vehiculo_id: vehiculoSelId || undefined,
       }),
     onSuccess: (data) => {
-      const hora = new Date(data.hora_inicio_retiro).toLocaleTimeString('es-AR', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+      const hora = formatTimeAR(data.hora_inicio_retiro);
       setConfirmacion({
         cliente: data.cliente_nombre,
         repartidor: data.repartidor_nombre,
@@ -390,12 +388,7 @@ export default function RecoleccionPage() {
           ) : (
             <div className="space-y-2 max-h-72 overflow-y-auto">
               {recoleccionesHoy.map((r: RecoleccionItem) => {
-                const hora = r.hora_inicio_retiro
-                  ? new Date(r.hora_inicio_retiro).toLocaleTimeString('es-AR', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })
-                  : '—';
+                const hora = formatTimeAR(r.hora_inicio_retiro);
                 return (
                   <div
                     key={r.pedido_id}

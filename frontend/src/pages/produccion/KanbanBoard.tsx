@@ -50,7 +50,7 @@ import { produccionService } from '@/services/produccionService';
 import { clienteService } from '@/services/clienteService';
 import { useAuthStore } from '@/stores/authStore';
 import { formatNumber, formatCurrency } from '@/utils/formatters';
-import { formatDateAR } from '@/lib/utils';
+import { formatDateAR, formatTimeAR } from '@/lib/utils';
 import type { KanbanLote, PrioridadLote, KanbanColumna, KanbanCanasto } from '@/types/produccion';
 import type { PedidoList } from '@/types/cliente';
 
@@ -305,10 +305,7 @@ function KanbanCard({ lote, columna, onIniciar, onFinalizar, onDividir, onCorreg
                 <div className="text-[10px] text-emerald-800 font-medium mb-1">
                   Finalizado: {formatDateAR(lote.fecha_llegada_etapa)}
                   {' '}
-                  {new Date(lote.fecha_llegada_etapa).toLocaleTimeString('es-AR', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
+                  {formatTimeAR(lote.fecha_llegada_etapa)}
                   hs
                 </div>
               )}

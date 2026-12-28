@@ -46,25 +46,8 @@ import { Combobox } from '@/components/ui/combobox';
 import { remitoService } from '@/services/remitoService';
 import { clienteService } from '@/services/clienteService';
 import { getLocalDateString, formatNumber } from '@/utils/formatters';
+import { formatDateAR, formatTimeAR } from '@/lib/utils';
 import type { RemitoListItem } from '@/types/produccion-v2';
-
-function formatFecha(iso?: string | null): string {
-  if (!iso) return '—';
-  const [y, m, d] = String(iso).slice(0, 10).split('-');
-  if (!y || !m || !d) return '—';
-  return `${d}/${m}/${y}`;
-}
-
-function formatHora(iso?: string | null): string {
-  if (!iso) return '—';
-  const dt = new Date(iso);
-  if (isNaN(dt.getTime())) return '—';
-  return dt.toLocaleTimeString('es-AR', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-}
 
 function estadoBadge(estado: string) {
   const map: Record<string, { label: string; className: string }> = {
@@ -133,8 +116,8 @@ function RemitoRow({ remito }: { remito: RemitoListItem }) {
             }`}
           />
         </TableCell>
-        <TableCell className="whitespace-nowrap">{formatFecha(remito.created_at || remito.fecha_emision)}</TableCell>
-        <TableCell className="font-mono text-xs whitespace-nowrap">{formatHora(remito.created_at)}</TableCell>
+        <TableCell className="whitespace-nowrap">{formatDateAR(remito.created_at || remito.fecha_emision)}</TableCell>
+        <TableCell className="font-mono text-xs whitespace-nowrap">{formatTimeAR(remito.created_at)}</TableCell>
         <TableCell className="font-mono font-semibold">{remito.numero}</TableCell>
         <TableCell className="max-w-[220px] truncate">{remito.cliente_nombre || '—'}</TableCell>
         <TableCell className="capitalize text-xs text-gray-600">{remito.tipo}</TableCell>

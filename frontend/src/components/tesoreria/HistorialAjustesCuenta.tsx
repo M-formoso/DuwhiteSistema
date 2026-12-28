@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { History, Loader2, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 import { finanzasService, type AjusteManualCuenta } from '@/services/finanzasService';
 import { formatNumber } from '@/utils/formatters';
+import { formatDateTimeAR } from '@/lib/utils';
 
 interface Props {
   cuentaId: string;
@@ -18,15 +19,7 @@ interface Props {
 }
 
 function formatFecha(iso: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return d.toLocaleString('es-AR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatDateTimeAR(iso) || '—';
 }
 
 export function HistorialAjustesCuenta({ cuentaId, abierto }: Props) {
