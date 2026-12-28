@@ -39,6 +39,7 @@ from app.api.v1.endpoints import (
     recoleccion,
     configuracion,
     geotrackers,
+    adelantos_cliente,
 )
 
 api_router = APIRouter()
@@ -181,6 +182,12 @@ api_router.include_router(
     cuenta_corriente_cliente.router,
     prefix="/clientes/cuenta-corriente",
     tags=["Cuenta Corriente Clientes"],
+)
+
+# Adelantos / Precompra de Clientes
+api_router.include_router(
+    adelantos_cliente.router,
+    tags=["Adelantos Cliente"],
 )
 
 # Aplicaciones pago↔factura

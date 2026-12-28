@@ -60,6 +60,7 @@ import { formatNumber, formatDate } from '@/utils/formatters';
 import { TIPOS_CLIENTE, CONDICIONES_IVA, MEDIOS_PAGO } from '@/types/cliente';
 import type { MedioPago } from '@/types/cliente';
 import { BANCOS_ARGENTINA, TIPOS_CHEQUE } from '@/types/tesoreria';
+import { AdelantosPanel } from '@/components/clientes/AdelantosPanel';
 
 export default function ClienteDetailPage() {
   const { id } = useParams();
@@ -896,6 +897,12 @@ export default function ClienteDetailPage() {
               </div>
             </CardContent>
           </Card>
+
+          {/* Adelantos / Precompra */}
+          <AdelantosPanel
+            clienteId={cliente.id}
+            clienteNombre={cliente.nombre_fantasia || cliente.razon_social}
+          />
 
           {/* Lista de Precios asignada */}
           <Card>

@@ -70,6 +70,11 @@ from app.models.cuenta_corriente import (
     MedioPago,
 )
 from app.models.aplicacion_pago import AplicacionPagoFactura
+from app.models.adelanto_cliente import (
+    AdelantoCliente,
+    ConsumoAdelanto,
+    EstadoAdelanto,
+)
 from app.models.lista_precios import (
     ListaPrecios,
     Servicio,
