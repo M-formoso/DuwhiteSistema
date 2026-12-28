@@ -1375,6 +1375,14 @@ export default function PanelOperariosPage() {
     refetchInterval: 10000,
   });
 
+  // Alerta de lotes "trabados" (etapa en_proceso >4h). Fast-poll: si pasa,
+  // bloquea máquinas al resto; el jefe tiene que verlo apenas aparece.
+  const { data: lotesTrabados = [] } = useQuery({
+    queryKey: ['lotes-trabados'],
+    queryFn: () => produccionService.getLotesTrabados(),
+    refetchInterval: 30000,
+  });
+
   // Mutations
   const iniciarMutation = useMutation({
     mutationFn: ({ loteId, etapaId, operarioId, maquinasIds, canastosIds, pesoKg, maquinasConKg }: {
@@ -1667,6 +1675,52 @@ export default function PanelOperariosPage() {
           </div>
         </div>
       </div>
+
+      {/* Alerta de lotes trabados: etapas con máquinas tomadas hace más de
+          4h (sospechoso) o 24h (crítico). El banner lo ve el jefe para
+          intervenir antes de que la retención trabe a otros lotes. */}
+      {lotesTrabados.length > 0 && (
+        <div
+          className={`flex-shrink-0 px-3 sm:px-6 py-2.5 border-b ${
+            lotesTrabados.some((l) => l.severidad === 'critico')
+              ? 'bg-red-50 border-red-200'
+              : 'bg-amber-50 border-amber-200'
+          }`}
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle
+              className={`h-5 w-5 mt-0.5 flex-shrink-0 ${
+                lotesTrabados.some((l) => l.severidad === 'critico') ? 'text-red-600' : 'text-amber-600'
+              }`}
+            />
+            <div className="min-w-0 flex-1">
+              <p
+                className={`text-sm font-semibold ${
+                  lotesTrabados.some((l) => l.severidad === 'critico') ? 'text-red-800' : 'text-amber-800'
+                }`}
+              >
+                {lotesTrabados.length === 1
+                  ? '1 lote trabado está reteniendo máquinas'
+                  : `${lotesTrabados.length} lotes trabados están reteniendo máquinas`}
+              </p>
+              <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-gray-700 mt-0.5">
+                {lotesTrabados.map((l) => (
+                  <span key={l.lote_id}>
+                    <strong>{l.lote_numero}</strong> en {l.etapa_nombre} hace{' '}
+                    {l.horas_en_etapa < 24
+                      ? `${l.horas_en_etapa.toFixed(1)}h`
+                      : `${Math.floor(l.horas_en_etapa / 24)}d ${Math.round(l.horas_en_etapa % 24)}h`}
+                    {l.maquinas_codigos.length > 0 && ` (${l.maquinas_codigos.join(', ')})`}
+                  </span>
+                ))}
+              </div>
+              <p className="text-[11px] text-gray-500 mt-1">
+                Revertí el inicio o finalizá la etapa para liberar las máquinas.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Tablero Kanban */}
       <div className="p-3 sm:p-6 overflow-x-auto flex-1 overflow-y-hidden">

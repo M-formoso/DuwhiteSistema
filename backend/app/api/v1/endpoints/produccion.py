@@ -41,6 +41,7 @@ from app.schemas.lote_produccion import (
     MoverLoteRequest,
     CambiarEstadoLoteRequest,
     KanbanBoard,
+    LoteTrabado,
     ValidarPinRequest,
     ValidarPinResponse,
     IdentificarPorPinRequest,
@@ -148,6 +149,21 @@ def obtener_mi_kanban(
         )
     service = ProduccionService(db)
     return service.get_kanban_board(cliente_id=current_user.cliente_id)
+
+
+@router.get("/diagnostico/lotes-trabados", response_model=List[LoteTrabado])
+def listar_lotes_trabados(
+    umbral_horas: float = 4.0,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(get_current_user),
+):
+    """
+    Lotes con alguna etapa `en_proceso` hace más de `umbral_horas`.
+    Lo consume el banner de alerta del panel de operarios para detectar
+    reservas de máquinas que están reteniendo a otros lotes.
+    """
+    service = ProduccionService(db)
+    return service.get_lotes_trabados(umbral_horas=umbral_horas)
 
 
 @router.get("/mi-historial", response_model=PaginatedResponse)

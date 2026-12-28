@@ -46,6 +46,7 @@ from app.schemas.lote_produccion import (
     KanbanLote,
     KanbanCanasto,
     KanbanEtapaResumen,
+    LoteTrabado,
     DividirLoteRequest,
     DividirLoteResponse,
     EtapaBifurcacionInfo,
@@ -1025,6 +1026,7 @@ class ProduccionService:
             # Volver la etapa a pendiente.
             etapa_en_proceso.estado = "pendiente"
             etapa_en_proceso.fecha_inicio = None
+            etapa_en_proceso.fecha_fin = None  # defensivo: si estaba sucia, limpiar
             etapa_en_proceso.responsable_id = None
             etapa_en_proceso.maquina_id = None
 
@@ -1186,6 +1188,74 @@ class ProduccionService:
 
         return lote
 
+    def get_lotes_trabados(
+        self,
+        umbral_horas: float = 4.0,
+        umbral_critico_horas: float = 24.0,
+    ) -> List[LoteTrabado]:
+        """
+        Devuelve lotes que están reteniendo máquinas desde hace más de
+        `umbral_horas`. Filtra por reservas activas en `LoteEtapaMaquina`
+        — si la etapa no tiene máquinas asignadas, no entra, porque lo que
+        preocupa es la retención de recursos compartidos.
+
+        Pensado para el banner del panel de operarios: etapas de lavandería
+        duran ~10-45 min, un lote con máquinas tomadas >4h casi siempre es
+        un flujo roto (operario no finalizó, bug, etc.) y traba a otros.
+        """
+        ahora = datetime.utcnow()
+        umbral = ahora - timedelta(hours=umbral_horas)
+
+        # Filtra por reserva activa (LoteEtapaMaquina sin fecha_liberacion)
+        # para no inundar al operario con etapas que no retienen recursos
+        # (Finalizada, Recolección) aunque estén colgadas hace días.
+        etapas_colgadas = (
+            self.db.query(LoteEtapa, LoteProduccion, EtapaProduccion)
+            .join(LoteProduccion, LoteEtapa.lote_id == LoteProduccion.id)
+            .join(EtapaProduccion, LoteEtapa.etapa_id == EtapaProduccion.id)
+            .filter(
+                LoteEtapa.estado == "en_proceso",
+                LoteEtapa.fecha_inicio.isnot(None),
+                LoteEtapa.fecha_inicio < umbral,
+                LoteProduccion.activo == True,
+                LoteProduccion.estado.notin_((
+                    EstadoLote.COMPLETADO.value,
+                    EstadoLote.CANCELADO.value,
+                )),
+                LoteEtapa.id.in_(
+                    self.db.query(LoteEtapaMaquina.lote_etapa_id)
+                    .filter(LoteEtapaMaquina.fecha_liberacion.is_(None))
+                    .subquery()
+                    .select()
+                ),
+            )
+            .order_by(LoteEtapa.fecha_inicio.asc())
+            .all()
+        )
+
+        resultado: List[LoteTrabado] = []
+        for lote_etapa, lote, etapa in etapas_colgadas:
+            horas = (ahora - lote_etapa.fecha_inicio).total_seconds() / 3600
+            maquinas_codigos = [
+                m.codigo for m in (lote_etapa.maquinas_en_uso or []) if m and m.codigo
+            ]
+            severidad = "critico" if horas >= umbral_critico_horas else "sospechoso"
+            resultado.append(LoteTrabado(
+                lote_id=lote.id,
+                lote_numero=lote.numero,
+                cliente_nombre=lote.cliente.razon_social if lote.cliente else None,
+                etapa_id=etapa.id,
+                etapa_nombre=etapa.nombre,
+                etapa_codigo=etapa.codigo,
+                fecha_inicio=lote_etapa.fecha_inicio,
+                horas_en_etapa=round(horas, 1),
+                tiempo_estimado_minutos=etapa.tiempo_estimado_minutos,
+                maquinas_codigos=maquinas_codigos,
+                severidad=severidad,
+            ))
+
+        return resultado
+
     def _calcular_costo_lote_auto(self, lote_id: UUID) -> None:
         """
         Dispara el análisis de costo del lote al completarse. Defensivo: si
@@ -1273,6 +1343,43 @@ class ProduccionService:
                 estado="pendiente"
             )
             self.db.add(lote_etapa)
+
+        # Guard anti-doble-inicio: si esta misma etapa ya está en_proceso,
+        # no arrancarla de nuevo. Caso real que originó este guard: el
+        # Kanban mostraba "INICIAR" por un bug (ver _build_kanban) y al
+        # click se re-ejecutaba iniciar → nuevo fecha_inicio pisado, nuevas
+        # reservas de máquinas creadas sin liberar las anteriores → máquinas
+        # "fantasma" que quedaban retenidas por días.
+        if lote_etapa.estado == "en_proceso":
+            etapa_nombre = (self.get_etapa(etapa_id) or type("_", (), {"nombre": "etapa"})).nombre
+            raise ValueError(
+                f"La etapa '{etapa_nombre}' ya está en proceso desde "
+                f"{lote_etapa.fecha_inicio.strftime('%d/%m/%Y %H:%M') if lote_etapa.fecha_inicio else '?'}. "
+                f"Finalizala o revertí el inicio antes de arrancarla otra vez."
+            )
+
+        # Guard: el lote no puede tener OTRA etapa en_proceso en paralelo.
+        # Si quedó alguna colgada (típicamente por un flujo roto), avisamos
+        # al operario con el detalle para que la cierre primero.
+        otra_en_proceso = (
+            self.db.query(LoteEtapa)
+            .filter(
+                LoteEtapa.lote_id == lote_id,
+                LoteEtapa.estado == "en_proceso",
+                LoteEtapa.id != lote_etapa.id,
+            )
+            .first()
+        )
+        if otra_en_proceso:
+            otra_nombre = (self.get_etapa(otra_en_proceso.etapa_id) or type("_", (), {"nombre": "otra etapa"})).nombre
+            raise ValueError(
+                f"El lote ya tiene la etapa '{otra_nombre}' en proceso. "
+                f"Finalizala o revertila antes de iniciar otra."
+            )
+
+        # Defensivo: si la etapa quedó con fecha_fin de un flujo anterior
+        # (no debería, pero por las dudas), la limpiamos al reiniciar.
+        lote_etapa.fecha_fin = None
 
         # Obtener la etapa para verificar si requiere máquina
         etapa = self.get_etapa(etapa_id)
@@ -1920,8 +2027,13 @@ class ProduccionService:
                 if lote_etapa and lote_etapa.fecha_inicio:
                     delta = datetime.utcnow() - lote_etapa.fecha_inicio
                     tiempo_en_etapa = int(delta.total_seconds() / 60)
-                    # Está en proceso si tiene fecha_inicio pero no fecha_fin
-                    etapa_en_proceso = lote_etapa.fecha_fin is None
+                    # Fuente de verdad: columna `estado`. Antes mirábamos
+                    # fecha_fin is None, pero si una etapa quedaba con
+                    # fecha_fin seteada por un flujo roto (ej. fix a medias)
+                    # el Kanban mostraba "INICIAR" aunque la etapa estuviera
+                    # en_proceso en DB con máquinas reservadas → doble-inicio
+                    # y máquinas fantasma.
+                    etapa_en_proceso = lote_etapa.estado == "en_proceso"
                     if etapa_en_proceso:
                         if lote_etapa.responsable:
                             r = lote_etapa.responsable

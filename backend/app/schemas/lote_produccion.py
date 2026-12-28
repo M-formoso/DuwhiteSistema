@@ -308,6 +308,26 @@ class KanbanBoard(BaseModel):
     lotes_atrasados: int = 0
 
 
+class LoteTrabado(BaseModel):
+    """
+    Lote con una etapa `en_proceso` hace demasiado tiempo. Lo usa el panel
+    de operarios para alertar al jefe antes de que las máquinas asignadas
+    traben la operación. Severidad: `sospechoso` (> umbral) o `critico`
+    (> umbral crítico).
+    """
+    lote_id: UUID
+    lote_numero: str
+    cliente_nombre: Optional[str] = None
+    etapa_id: UUID
+    etapa_nombre: str
+    etapa_codigo: str
+    fecha_inicio: datetime
+    horas_en_etapa: float
+    tiempo_estimado_minutos: Optional[int] = None
+    maquinas_codigos: List[str] = []
+    severidad: str  # "sospechoso" | "critico"
+
+
 # ==================== ACCIONES ====================
 
 class IniciarEtapaRequest(BaseModel):

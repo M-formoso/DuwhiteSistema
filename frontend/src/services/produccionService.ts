@@ -343,6 +343,27 @@ export async function getDiagnosticoMaquina(maquinaId: string) {
   return response.data;
 }
 
+export interface LoteTrabado {
+  lote_id: string;
+  lote_numero: string;
+  cliente_nombre: string | null;
+  etapa_id: string;
+  etapa_nombre: string;
+  etapa_codigo: string;
+  fecha_inicio: string;
+  horas_en_etapa: number;
+  tiempo_estimado_minutos: number | null;
+  maquinas_codigos: string[];
+  severidad: 'sospechoso' | 'critico';
+}
+
+export async function getLotesTrabados(umbralHoras = 4): Promise<LoteTrabado[]> {
+  const response = await api.get('/produccion/diagnostico/lotes-trabados', {
+    params: { umbral_horas: umbralHoras },
+  });
+  return response.data;
+}
+
 export interface RevertirAccionResponse {
   ok: boolean;
   accion_revertida: 'iniciar_etapa' | 'finalizar_etapa';
@@ -552,6 +573,7 @@ export const produccionService = {
   verificarMaquinaEnUso,
   liberarMaquinaForzado,
   getDiagnosticoMaquina,
+  getLotesTrabados,
   createMaquina,
   updateMaquina,
   // Lotes
