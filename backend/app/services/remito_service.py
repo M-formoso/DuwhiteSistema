@@ -119,6 +119,47 @@ class RemitoService:
         return db.query(Remito).filter(Remito.numero == numero).first()
 
     @staticmethod
+    def _validar_precios_detalles(
+        db: Session,
+        detalles: List[DetalleRemitoCreate],
+    ) -> None:
+        """
+        Verifica que todos los artículos del remito tengan precio mayor a 0.
+
+        Un ítem en $0 no genera cargo en la cuenta corriente, por lo que el
+        trabajo nunca se cobra. Suele pasar cuando se elige un artículo que
+        no está en la lista de precios del cliente.
+
+        No se aplica al remito complementario (relavado).
+
+        Raises:
+            HTTPException 400: Si hay artículos sin precio.
+        """
+        ids_sin_precio = {d.producto_id for d in detalles if d.precio_unitario <= 0}
+        if not ids_sin_precio:
+            return
+
+        productos = (
+            db.query(ProductoLavado)
+            .filter(ProductoLavado.id.in_(ids_sin_precio))
+            .order_by(ProductoLavado.nombre)
+            .all()
+        )
+        nombres = [p.nombre for p in productos]
+        # Productos inexistentes: se informan por ID para no perder el dato
+        encontrados = {p.id for p in productos}
+        nombres += [str(pid) for pid in ids_sin_precio if pid not in encontrados]
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "No se puede emitir el remito: hay artículos sin precio "
+                f"({', '.join(nombres)}). Cargá el precio o agregá el artículo "
+                "a la lista de precios del cliente."
+            ),
+        )
+
+    @staticmethod
     def generar_remito_desde_lote(
         db: Session,
         lote_id: UUID,
@@ -152,6 +193,8 @@ class RemitoService:
             )
 
         cliente = lote.cliente
+
+        RemitoService._validar_precios_detalles(db, request.detalles)
 
         # Determinar tipo de remito
         tiene_relevado = request.items_relevado and len(request.items_relevado) > 0
@@ -313,6 +356,8 @@ class RemitoService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Cliente no encontrado",
             )
+
+        RemitoService._validar_precios_detalles(db, request.detalles)
 
         # Crear Lote sombra (COMPLETADO, sin etapas)
         prefijo = f"L{date.today().strftime('%y%m%d')}-M"

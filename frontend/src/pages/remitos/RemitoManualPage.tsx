@@ -59,6 +59,7 @@ import { remitoService } from '@/services/remitoService';
 import { formatCurrency } from '@/utils/formatters';
 import { ProductoConPrecio } from '@/types/produccion-v2';
 import ProductoLookupModal from '@/components/produccion/ProductoLookupModal';
+import { mensajeSinPrecio, tienePrecioEnLista } from '@/utils/preciosLista';
 import { OverrideSinSaldoModal } from '@/components/remitos/OverrideSinSaldoModal';
 import { formatNumber } from '@/utils/formatters';
 import { useAuthStore } from '@/stores/authStore';
@@ -122,6 +123,10 @@ export default function RemitoManualPage() {
     enabled: !!listaPreciosId,
   });
 
+  // El endpoint devuelve todos los productos activos; los que no están en la
+  // lista del cliente vienen con precio 0 y no se deben poder elegir.
+  const productosDeLaLista = useMemo(() => productos.filter(tienePrecioEnLista), [productos]);
+
   const resolverCodigo = (codigo: string): ProductoConPrecio | null => {
     setErrorCodigo('');
     setProductoEncontrado(null);
@@ -130,6 +135,10 @@ export default function RemitoManualPage() {
     const encontrado = productos.find(
       (p) => normalizarCodigo(p.producto_codigo) === buscado
     );
+    if (encontrado && !tienePrecioEnLista(encontrado)) {
+      setErrorCodigo(mensajeSinPrecio(encontrado));
+      return null;
+    }
     if (encontrado) {
       setProductoEncontrado(encontrado);
       return encontrado;
@@ -139,6 +148,10 @@ export default function RemitoManualPage() {
   };
 
   const agregarItemConProducto = (producto: ProductoConPrecio) => {
+    if (!tienePrecioEnLista(producto)) {
+      toast.error(mensajeSinPrecio(producto));
+      return;
+    }
     const cantidad = parseInt(cantidadInput) || 0;
     if (cantidad <= 0) {
       toast.error('La cantidad debe ser mayor a 0');
@@ -230,6 +243,8 @@ export default function RemitoManualPage() {
     const totalMonto = items.reduce((s, i) => s + i.cantidad * i.precio_unitario, 0);
     return { totalUnidades, totalMonto };
   }, [items]);
+
+  const haySinPrecio = items.some((i) => Number(i.precio_unitario) <= 0);
 
   const imprimirRemitoAuto = async (remitoId: string, conPrecios: boolean) => {
     try {
@@ -419,7 +434,7 @@ export default function RemitoManualPage() {
                   <div className="flex-1">
                     <Label className="text-xs text-gray-500 mb-1 block">Producto</Label>
                     <div
-                      className={`h-10 flex items-center px-3 rounded-md border text-sm font-medium ${
+                      className={`min-h-[2.5rem] py-1 flex items-center px-3 rounded-md border text-sm font-medium ${
                         productoEncontrado
                           ? 'border-green-400 bg-green-50 text-green-800'
                           : errorCodigo
@@ -538,7 +553,7 @@ export default function RemitoManualPage() {
               <Button
                 size="lg"
                 className="flex-1"
-                disabled={generarMutation.isPending || items.length === 0}
+                disabled={generarMutation.isPending || items.length === 0 || haySinPrecio}
                 onClick={() => setShowConfirm(true)}
               >
                 {generarMutation.isPending ? (
@@ -606,7 +621,7 @@ export default function RemitoManualPage() {
       <ProductoLookupModal
         open={showLookup}
         onClose={() => setShowLookup(false)}
-        productos={productos}
+        productos={productosDeLaLista}
         onSelect={seleccionarDesdeLookup}
       />
 

@@ -1765,6 +1765,18 @@ def emitir_factura(db: Session, factura_id: UUID, usuario_id: UUID) -> Factura:
             detail=f"La factura no se puede emitir en estado {factura.estado}.",
         )
 
+    lineas_sin_precio = [
+        d.descripcion for d in factura.detalles if d.precio_unitario_neto <= 0
+    ]
+    if lineas_sin_precio:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "No se puede emitir la factura: hay líneas sin precio "
+                f"({', '.join(lineas_sin_precio)}). Corregí el precio antes de emitir."
+            ),
+        )
+
     codigo_afip = factura.codigo_afip
     if not codigo_afip:
         raise HTTPException(
